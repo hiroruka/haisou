@@ -319,7 +319,7 @@ $("opt").onclick=async()=>{
     out.textContent="並べ替え完了("+mode+")"+(same>0?"。座標が同じ"+(same+0)+"件は番地順":"")+(missing.length?"。座標なし"+missing.length+"件は最後":"")+(dq&&!start?"。出発地点は見つかりませんでした":"");
   }finally{$("opt").disabled=false}
 };
-(function(){
+function importHash(){
   const h=location.hash;
   if(h.indexOf("#t=")!==0)return;
   try{
@@ -329,7 +329,10 @@ $("opt").onclick=async()=>{
     history.replaceState(null,"",location.pathname+location.search);
     optOrder=null;render();
   }catch(e){}
-})();
+}
+importHash();
+window.addEventListener("hashchange",importHash);
+window.addEventListener("pageshow",e=>{if(e.persisted)importHash()});
 </script>
 </body>
 </html>
