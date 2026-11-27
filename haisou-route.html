@@ -101,7 +101,7 @@ function parse(line){
   const nums=(rest.match(/\d+/g)||[]).map(Number);
   return{addr,name,ti,nums,detail:joinD(tok.slice(rest.length).trim(),extra),tname:tn,base:"神奈川県川崎市川崎区"+tn+rest,label:tn+rest};
 }
-const isAddr=s=>/[都道府県].*[市区郡]|[市区町村].*\d/.test(norm(s));
+const isAddr=s=>{const n=norm(s).replace(/^〒?\d{3}-?\d{4}\s*/,"").trim();return /^(東京都|北海道|京都府|大阪府|[^\s]{2,3}県)/.test(n)||/^(川崎市|川崎区)/.test(n)||towns.some(t=>n.startsWith(t))};
 function toRows(lines){
   const rows=[];
   for(let i=0;i<lines.length;i++){
@@ -110,13 +110,13 @@ function toRows(lines){
     if(!isAddr(l))continue;
     const junk=t=>t.length<2||/^[\d\s\-:：]+$/.test(norm(t))||/使用欄|^(TEL|〒|注文|型式)/i.test(norm(t))||t==="様"||/^お届け先|^ご依頼/.test(t);
     const isCo=t=>/株式会社|有限会社|合同会社|\(株\)|（株）|㈱|\(有\)|法人|協会|組合|事務所|店$|センター|病院|学校/.test(t);
-    const cont=t=>/ビル|階|号室|マンション|ハイツ|コーポ|メゾン|荘|棟|^\d+\s*(F|号)/.test(t);
+    const cont=t=>/ビル|階|号室|マンション|ハイツ|コーポ|メゾン|荘|棟|^\d+\s*(F|号)/.test(t)||/\d\s*[FfＦｆ]$/.test(norm(t));
     let nm="",dt="";
     for(let k=1;k<=6;k++){
       const c=(lines[i+k]||"").trim();
       if(!c||isAddr(c))break;
       if(junk(c))continue;
-      if(!isCo(c)&&cont(c)){dt=joinD(dt,c);continue}
+      if(!isCo(c)&&cont(c)){dt=joinD(dt,norm(c).replace(/[Ｆｆ]/g,"F"));continue}
       nm=c;break;
     }
     {const r=parse(l+" | "+nm.replace(/\s*様$/,"").trim()+(dt?" | "+dt:""));r.idx=i;rows.push(r)}
