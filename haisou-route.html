@@ -73,7 +73,7 @@ summary{cursor:pointer;color:var(--muted);padding:8px 0}
 <input id="depot" placeholder="例: 神奈川県川崎市川崎区日進町1-1" aria-label="出発地点">
 <div style="margin-top:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="btn" id="opt" type="button">最適な順番に並べる</button><span id="ost" class="sub" style="margin:0" aria-live="polite"></span></div>
 <div id="result"></div>
-<p class="sub" style="margin-top:32px;font-size:.8rem">版 1128-b</p>
+<p class="sub" style="margin-top:32px;font-size:.8rem">版 1128-c</p>
 </main>
 <script>
 let lastStops=[],lastShown=[],optOrder=null,curLines=[],editKey=null,outOpen=false;
@@ -84,7 +84,7 @@ let towns=store.get("towns",DEF);
 const $=id=>document.getElementById(id);
 const esc=s=>s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const joinD=(a,b)=>!a?b:!b?a:(/\d$/.test(a)&&/^\d/.test(b)||/^[棟階号F]/.test(b)?a+b:a+" "+b);
-const norm=s=>s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/(\d)[－―−‐ー–—の](?=\d)/g,"$1-").replace(/　/g," ");
+const norm=s=>s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/(\d)\s*[－―−‐ー–—一の]\s*(?=\d)/g,"$1-").replace(/　/g," ");
 
 function parse(line){
   const parts=line.split(/[|\t]/).map(x=>x.trim());
@@ -96,31 +96,36 @@ function parse(line){
   if(ti<0){
     const m=addr.match(/川崎区\s*([^\d\s\-]+)/);
     if(!m)return{addr,name,out:true};
-    tn=m[1];ti=towns.length;pos=addr.indexOf(m[0])+m[0].length;
+    tn=m[1];pos=addr.indexOf(m[0])+m[0].length;
+    const near=towns.filter(t=>t.length===tn.length&&[...t].filter((c,i)=>c!==tn[i]).length===1);
+    if(near.length===1)tn=near[0];
+    ti=towns.includes(tn)?towns.indexOf(tn):towns.length;
   }
   const tok=addr.slice(pos).trim(),mm=tok.match(/^\d+(?:丁目|番地|番|号)?(?:\d+(?:番地|番|号)?|-\d+)*/),rest=mm?mm[0]:"";
   const nums=(rest.match(/\d+/g)||[]).map(Number);
   return{addr,name,ti,nums,detail:joinD(tok.slice(rest.length).trim(),extra),tname:tn,base:"神奈川県川崎市川崎区"+tn+rest,label:tn+rest};
 }
-const isAddr=s=>{const n=norm(s).replace(/^〒?\d{3}-?\d{4}\s*/,"").trim();return /^(東京都|北海道|京都府|大阪府|[^\s]{2,3}県)/.test(n)||/^(川崎市|川崎区)/.test(n)||towns.some(t=>n.startsWith(t))};
+const isAddr=s=>{const n=norm(s).replace(/^〒?\d{3}-?\d{4}\s*/,"").trim();return /^(東京都|北海道|京都府|大阪府|[^\s]{2,3}県)/.test(n)||/川崎[市区]/.test(n)||towns.some(t=>n.startsWith(t))};
 function toRows(lines){
+  const cl=x=>x.replace(/[|\t]/g," ").replace(/\s+/g," ").trim();
   const rows=[];
   for(let i=0;i<lines.length;i++){
-    const l=lines[i];
-    if(/[|\t]/.test(l)){const r=parse(l);r.idx=i;rows.push(r);continue}
+    const l0=lines[i];
+    if(/[|\t]/.test(l0)&&/[都道府県市区町村郡]/.test(l0.split(/[|\t]/)[0])){const r=parse(l0);r.idx=i;rows.push(r);continue}
+    const l=cl(l0);
     if(!isAddr(l))continue;
     const junk=t=>t.length<2||/^[\d\s\-:：]+$/.test(norm(t))||/使用欄|^(TEL|〒|注文|型式)/i.test(norm(t))||t==="様"||/^お届け先|^ご依頼/.test(t);
     const isCo=t=>/株式会社|有限会社|合同会社|\(株\)|（株）|㈱|\(有\)|法人|協会|組合|事務所|店$|センター|病院|学校/.test(t);
     const cont=t=>/ビル|階|号室|マンション|ハイツ|コーポ|メゾン|荘|棟|^\d+\s*(F|号)/.test(t)||/\d\s*[FfＦｆ]$/.test(norm(t));
     let nm="",dt="";
     for(let k=1;k<=6;k++){
-      const c=(lines[i+k]||"").trim();
+      const c=cl(lines[i+k]||"");
       if(!c||isAddr(c))break;
       if(junk(c))continue;
       if(!isCo(c)&&cont(c)){dt=joinD(dt,norm(c).replace(/[Ｆｆ]/g,"F"));continue}
       nm=c;break;
     }
-    {const r=parse(l+" | "+nm.replace(/\s*様$/,"").trim()+(dt?" | "+dt:""));r.idx=i;rows.push(r)}
+    {const r=parse(l+" | "+cl(nm.replace(/\s*様$/,""))+(dt?" | "+cl(dt):""));r.idx=i;rows.push(r)}
   }
   return rows;
 }
