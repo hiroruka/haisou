@@ -55,6 +55,10 @@ summary{cursor:pointer;color:var(--muted);padding:8px 0}
 <h1>配送リスト</h1>
 <p class="sub">住所を入れると、担当の町だけを番地順に並べ、地図リンクを作ります。</p>
 
+<h2>写真から読み取る</h2>
+<input type="file" id="photos" accept="image/*" multiple hidden>
+<button class="btn" id="pick" type="button">写真を撮る・選ぶ</button>
+<p class="sub" id="pstat" aria-live="polite" style="margin:8px 0 0;min-height:1.5em"></p>
 <h2>住所を1件ずつ入れる</h2>
 <form class="qa" onsubmit="return false"><select id="qt" aria-label="町"></select><input id="qn" placeholder="番地 例: 59-16" aria-label="番地"><button class="btn" id="qb" type="button">追加</button></form>
 <h2>住所リスト</h2>
@@ -73,7 +77,7 @@ summary{cursor:pointer;color:var(--muted);padding:8px 0}
 <input id="depot" placeholder="例: 神奈川県川崎市川崎区日進町1-1" aria-label="出発地点">
 <div style="margin-top:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="btn" id="opt" type="button">最適な順番に並べる</button><span id="ost" class="sub" style="margin:0" aria-live="polite"></span></div>
 <div id="result"></div>
-<p class="sub" style="margin-top:32px;font-size:.8rem">版 1128-c</p>
+<p class="sub" style="margin-top:32px;font-size:.8rem">版 1128-d</p>
 </main>
 <script>
 let lastStops=[],lastShown=[],optOrder=null,curLines=[],editKey=null,outOpen=false;
@@ -105,7 +109,7 @@ function parse(line){
   const nums=(rest.match(/\d+/g)||[]).map(Number);
   return{addr,name,ti,nums,detail:joinD(tok.slice(rest.length).trim(),extra),tname:tn,base:"神奈川県川崎市川崎区"+tn+rest,label:tn+rest};
 }
-const isAddr=s=>{const n=norm(s).replace(/^〒?\d{3}-?\d{4}\s*/,"").trim();return /^(東京都|北海道|京都府|大阪府|[^\s]{2,3}県)/.test(n)||/川崎[市区]/.test(n)||towns.some(t=>n.startsWith(t))};
+const isAddr=s=>{const n=norm(s).replace(/^〒?\d{3}-?\d{4}\s*/,"").trim();return /^(東京都|北海道|京都府|大阪府|[^\s]{2,3}県)/.test(n)||/川崎[市区]/.test(n)||towns.some(t=>n.startsWith(t)||n.includes("区"+t)||n.includes("市"+t))};
 function toRows(lines){
   const cl=x=>x.replace(/[|\t]/g," ").replace(/\s+/g," ").trim();
   const rows=[];
@@ -324,6 +328,102 @@ $("opt").onclick=async()=>{
     const same=st.length-missing.length-cs.length;
     out.textContent="並べ替え完了("+mode+")"+(same>0?"。座標が同じ"+(same+0)+"件は番地順":"")+(missing.length?"。座標なし"+missing.length+"件は最後":"")+(dq&&!start?"。出発地点は見つかりませんでした":"");
   }finally{$("opt").disabled=false}
+};
+/*FS*/function findSlip(g,W,H){
+  const s=Array.from(g).sort((a,b)=>a-b),med=s[s.length>>1],p98=s[Math.floor(s.length*0.98)],th=med+0.5*(p98-med);
+  let m=new Uint8Array(W*H);
+  for(let i=0;i<m.length;i++)m[i]=g[i]>th?1:0;
+  for(let it=0;it<2;it++){
+    const n=new Uint8Array(W*H);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      let v=0;
+      for(let dy=-1;dy<=1&&!v;dy++)for(let dx=-1;dx<=1;dx++){const yy=y+dy,xx=x+dx;if(yy>=0&&yy<H&&xx>=0&&xx<W&&m[yy*W+xx]){v=1;break}}
+      n[y*W+x]=v;
+    }
+    m=n;
+  }
+  const lab=new Int32Array(W*H),q=new Int32Array(W*H);
+  let best=0,bb=null,id=0;
+  for(let i=0;i<m.length;i++){
+    if(!m[i]||lab[i])continue;
+    id++;
+    let h=0,t=0,x0=W,y0=H,x1=0,y1=0;
+    q[t++]=i;lab[i]=id;
+    while(h<t){
+      const p=q[h++],px=p%W,py=(p/W)|0;
+      if(px<x0)x0=px;if(px>x1)x1=px;if(py<y0)y0=py;if(py>y1)y1=py;
+      const nb=[px>0?p-1:-1,px<W-1?p+1:-1,py>0?p-W:-1,py<H-1?p+W:-1];
+      for(const k of nb){if(k>=0&&m[k]&&!lab[k]){lab[k]=id;q[t++]=k}}
+    }
+    if(t>best){best=t;bb=[x0,y0,x1+1,y1+1]}
+  }
+  if(!bb)return null;
+  const f=[bb[0]/W,bb[1]/H,bb[2]/W,bb[3]/H];
+  return (f[2]-f[0])*(f[3]-f[1])<0.08?null:f;
+}/*FSEND*/
+function loadImage(file){
+  return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);res(im)};im.onerror=()=>rej(new Error("image"));im.src=u});
+}
+function loadScript(src){
+  return new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("script"));document.head.appendChild(s)});
+}
+let tessWorker=null;
+async function getWorker(){
+  if(tessWorker)return tessWorker;
+  if(!window.Tesseract)await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js");
+  const w=await Tesseract.createWorker("jpn",1,{langPath:"https://cdn.jsdelivr.net/gh/tesseract-ocr/tessdata_fast@main",gzip:false});
+  await w.setParameters({tessedit_pageseg_mode:"6"});
+  tessWorker=w;
+  return w;
+}
+async function slipCanvas(file){
+  const im=await loadImage(file),W0=im.naturalWidth,H0=im.naturalHeight;
+  const lw=120,lh=Math.max(1,Math.round(H0*lw/W0));
+  const c1=document.createElement("canvas");c1.width=lw;c1.height=lh;
+  const x1=c1.getContext("2d",{willReadFrequently:true});
+  x1.drawImage(im,0,0,lw,lh);
+  const d=x1.getImageData(0,0,lw,lh).data,g=new Float32Array(lw*lh);
+  for(let i=0;i<g.length;i++)g[i]=0.299*d[4*i]+0.587*d[4*i+1]+0.114*d[4*i+2];
+  const f=findSlip(g,lw,lh)||[0,0,1,1],pad=0.01;
+  const sx=Math.max(0,f[0]-pad)*W0,sy=Math.max(0,f[1]-pad)*H0,sw=Math.min(1,f[2]+pad)*W0-sx,sh=Math.min(1,f[3]+pad)*H0-sy;
+  const tw=Math.round(Math.min(2000,Math.max(1600,sw))),th=Math.round(sh*tw/sw);
+  const c2=document.createElement("canvas");c2.width=tw;c2.height=th;
+  const x2=c2.getContext("2d",{willReadFrequently:true});
+  x2.drawImage(im,sx,sy,sw,sh,0,0,tw,th);
+  const img=x2.getImageData(0,0,tw,th),p=img.data,hist=new Uint32Array(256);
+  for(let i=0;i<p.length;i+=4){const v=Math.round(0.299*p[i]+0.587*p[i+1]+0.114*p[i+2]);p[i]=v;hist[v]++}
+  const tot=tw*th;let acc=0,lo=0,hi=255;
+  for(let v=0;v<256;v++){acc+=hist[v];if(acc>tot*0.01){lo=v;break}}
+  acc=0;
+  for(let v=255;v>=0;v--){acc+=hist[v];if(acc>tot*0.01){hi=v;break}}
+  const k=hi>lo?255/(hi-lo):1;
+  for(let i=0;i<p.length;i+=4){const v=Math.max(0,Math.min(255,(p[i]-lo)*k));p[i]=p[i+1]=p[i+2]=v;p[i+3]=255}
+  x2.putImageData(img,0,0);
+  return c2;
+}
+$("pick").onclick=()=>$("photos").click();
+$("photos").onchange=async e=>{
+  const files=[...e.target.files];
+  e.target.value="";
+  if(!files.length)return;
+  const st=$("pstat");
+  $("pick").disabled=true;
+  let ok=0,bad=0;
+  try{
+    st.textContent="読み取りの準備中…(初回は数MBを読み込みます)";
+    const worker=await getWorker();
+    for(let i=0;i<files.length;i++){
+      st.textContent="読み取り中 "+(i+1)+"/"+files.length+"枚";
+      try{
+        const r=await worker.recognize(await slipCanvas(files[i]));
+        const t=(r.data.text||"").trim();
+        if(t){const cur=$("src").value.trim();$("src").value=(cur?cur+"\n":"")+t;optOrder=null;render();ok++}else bad++;
+      }catch(err){bad++}
+    }
+    st.textContent=ok+"枚を読み取りました"+(bad?"。"+bad+"枚は読み取れませんでした":"")+"。間違いは「編集」で直せます。";
+  }catch(err){
+    st.textContent="読み取りを始められませんでした。通信状態を確認してください。";
+  }finally{$("pick").disabled=false}
 };
 function importHash(){
   const h=location.hash;
