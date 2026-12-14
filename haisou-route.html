@@ -77,7 +77,8 @@ summary{cursor:pointer;color:var(--muted);padding:8px 0}
 <input id="depot" placeholder="例: 神奈川県川崎市川崎区日進町1-1" aria-label="出発地点">
 <div style="margin-top:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="btn" id="opt" type="button">最適な順番に並べる</button><span id="ost" class="sub" style="margin:0" aria-live="polite"></span></div>
 <div id="result"></div>
-<p class="sub" style="margin-top:32px;font-size:.8rem">版 1128-f</p>
+<div style="margin-top:28px"><button class="btn sec" id="ctest" type="button">Claude呼び出しテスト</button><p class="sub" id="cteststat" style="margin:8px 0 0"></p></div>
+<p class="sub" style="margin-top:12px;font-size:.8rem">版 1128-g</p>
 </main>
 <script>
 let lastStops=[],lastShown=[],optOrder=null,curLines=[],editKey=null,outOpen=false;
@@ -416,39 +417,8 @@ async function slipCanvas(file){
   if(im.close)im.close();
   return c2;
 }
-let claudeMode=null; // null=not yet tried, true=use Claude, false=quota/denied -> OCR only
-async function claudeSample(){
-  if(claudeMode===false)return null;
-  try{
-    const s=await claude.use("sample");
-    if(!s)return null;
-    const lim=await s.limits();
-    if(!lim.images)return null;
-    return s;
-  }catch(e){return null}
-}
-const CL_PROMPT="\u914d\u9001\u4f1d\u7968(\u9001\u308a\u72b6)\u306e\u5199\u771f\u3067\u3059\u3002\u300c\u304a\u5c4a\u3051\u5148\u300d\u306e\u4f4f\u6240\u3068\u53d7\u53d6\u4eba\u30fb\u4f1a\u793e\u540d\u30fb\u5efa\u7269\u30fb\u968e\u6570\u30fb\u90e8\u5c4b\u756a\u53f7\u3060\u3051\u3092\u8aad\u307f\u53d6\u3063\u3066\u304f\u3060\u3055\u3044\u3002\u4f9d\u983c\u4eba(\u8377\u9001\u4eba\u30fb\u767a\u9001\u5143)\u306e\u4f4f\u6240\u3001\u96fb\u8a71\u756a\u53f7\u3001\u4f1d\u7968\u756a\u53f7\u3001\u30d0\u30fc\u30b3\u30fc\u30c9\u306f\u7121\u8996\u3057\u307e\u3059\u3002\u6570\u5b57\u306f\u5168\u3066\u534a\u89d2\u306b\u3057\u3066\u304f\u3060\u3055\u3044\u3002\u5b57\u304c\u8aad\u3081\u306a\u3044\u6642\u306fnull\u306b\u3057\u3066\u304f\u3060\u3055\u3044\u3002\u51fa\u529b\u306fJSON\u306e\u307f: {\"address\":\"\u4e2d\u90e8\u95a2\u6771\u3092\u542b\u3080\u4f4f\u6240\u5168\u4f53\",\"recipient\":\"\u53d7\u53d6\u4eba\u30fb\u4f1a\u793e\u540d\",\"building\":\"\u5efa\u7269\u30fb\u968e\u6570\u30fb\u90e8\u5c4b\u756a\u53f7\u3084null\"}";
 async function readOnePhoto(file,st,idx,total){
-  const sample=await claudeSample();
-  if(sample){
-    st.textContent="Claude\u3067\u8aad\u307f\u53d6\u308a\u4e2d "+idx+"/"+total+"\u679a";
-    try{
-      const data=await sample.json([{role:"user",content:CL_PROMPT}],{images:[file],modelTier:"quick",cache:false});
-      claudeMode=true;
-      if(data&&data.address){
-        return data.address.replace(/[|\n]/g," ").trim()+" | "+String(data.recipient||"").replace(/[|\n]/g," ").trim()+(data.building?" | "+String(data.building).replace(/[|\n]/g," ").trim():"");
-      }
-      return "";
-    }catch(err){
-      if(err.code==="not_granted"||err.code==="sampling_disabled"||err.code==="not_declared"||err.code==="capability_disabled"||err.code==="images_unavailable"){
-        claudeMode=false;
-      }else if(err.code==="rate_limited"){
-        claudeMode=false;
-        st.textContent="Claude\u306e\u5229\u7528\u4e0a\u9650\u306b\u9054\u3057\u305f\u305f\u3081\u3001\u3053\u306e\u5199\u771f\u304b\u3089\u306f\u7121\u6599\u306e\u8aad\u307f\u53d6\u308a\u306b\u5207\u308a\u66ff\u3048\u307e\u3059\u3002";
-      }
-      // fall through to OCR for this photo
-    }
-  }
+  st.textContent="読み取り中 "+idx+"/"+total+"枚";
   const worker=await getWorker();
   const cv=await slipCanvas(file);
   const r=await worker.recognize(cv);
@@ -462,20 +432,17 @@ $("photos").onchange=async e=>{
   if(!files.length)return;
   const st=$("pstat");
   $("pick").disabled=true;
-  let ok=0,bad=0,usedOcr=false;
+  let ok=0,bad=0;
   try{
     st.textContent="\u8aad\u307f\u53d6\u308a\u306e\u6e96\u5099\u4e2d\u2026";
     for(let i=0;i<files.length;i++){
       try{
-        const before=claudeMode;
         const t=await readOnePhoto(files[i],st,i+1,files.length);
-        if(claudeMode===false&&before!==false)usedOcr=true;
-        if(claudeMode===false)usedOcr=true;
         if(t){const cur=$("src").value.trim();$("src").value=(cur?cur+"\n":"")+t;optOrder=null;render();ok++}else bad++;
       }catch(err){bad++;try{if(tessWorker){await tessWorker.terminate();tessWorker=null}}catch(e2){}}
       if((i+1)%8===0&&tessWorker){try{await tessWorker.terminate()}catch(e2){}tessWorker=null}
     }
-    st.textContent=ok+"\u679a\u3092\u8aad\u307f\u53d6\u308a\u307e\u3057\u305f"+(bad?"\u3002"+bad+"\u679a\u306f\u8aad\u307f\u53d6\u308c\u307e\u305b\u3093\u3067\u3057\u305f":"")+(usedOcr?"(\u4e00\u90e8\u306f\u7121\u6599\u306e\u8aad\u307f\u53d6\u308a\u3092\u4f7f\u7528)":"")+"\u3002\u9593\u9055\u3044\u306f\u300c\u7de8\u96c6\u300d\u3067\u76f4\u305b\u307e\u3059\u3002";
+    st.textContent=ok+"\u679a\u3092\u8aad\u307f\u53d6\u308a\u307e\u3057\u305f"+(bad?"\u3002"+bad+"\u679a\u306f\u8aad\u307f\u53d6\u308c\u307e\u305b\u3093\u3067\u3057\u305f":"")+"\u3002\u9593\u9055\u3044\u306f\u300c\u7de8\u96c6\u300d\u3067\u76f4\u305b\u307e\u3059\u3002";
   }catch(err){
     st.textContent="\u8aad\u307f\u53d6\u308a\u3092\u59cb\u3081\u3089\u308c\u307e\u305b\u3093\u3067\u3057\u305f\u3002\u901a\u4fe1\u72b6\u614b\u3092\u78ba\u8a8d\u3057\u3066\u304f\u3060\u3055\u3044\u3002";
   }finally{$("pick").disabled=false}
@@ -494,6 +461,19 @@ function importHash(){
 importHash();
 window.addEventListener("hashchange",importHash);
 window.addEventListener("pageshow",e=>{if(e.persisted)importHash()});
+
+$("ctest").onclick=async()=>{
+  const st=$("cteststat");
+  st.textContent="確認中…";
+  try{
+    const sample=await claude.use("sample");
+    if(!sample){st.textContent="結果: この画面ではClaude呼び出しが使えません(useがnull)。";return}
+    const r=await sample("OKとだけ答えて");
+    st.textContent="結果: 呼べました。返事→ "+r.text;
+  }catch(e){
+    st.textContent="結果: 呼べませんでした (code: "+e.code+")";
+  }
+};
 </script>
 </body>
 </html>
