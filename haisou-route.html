@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>配送リスト(最適化)</title>
+<title>配送リスト（無料OCR版）</title>
 <style>
 :root{--bg:#EEF1F6;--surface:#fff;--ink:#16254A;--muted:#5B6785;--line:#C9D1E3;--accent:#C0302C;--chip:#DDE4F3;--btn-bg:#16254A;--btn-ink:#fff;color-scheme:light;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -77,8 +77,7 @@ summary{cursor:pointer;color:var(--muted);padding:8px 0}
 <input id="depot" placeholder="例: 神奈川県川崎市川崎区日進町1-1" aria-label="出発地点">
 <div style="margin-top:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="btn" id="opt" type="button">最適な順番に並べる</button><span id="ost" class="sub" style="margin:0" aria-live="polite"></span></div>
 <div id="result"></div>
-<div style="margin-top:28px"><button class="btn sec" id="ctest" type="button">Claude呼び出しテスト</button><p class="sub" id="cteststat" style="margin:8px 0 0"></p></div>
-<p class="sub" style="margin-top:12px;font-size:.8rem">版 1128-i</p>
+<p class="sub" style="margin-top:32px;font-size:.8rem">版 1128-k（無料OCR版）</p>
 </main>
 <script>
 let lastStops=[],lastShown=[],optOrder=null,curLines=[],editKey=null,outOpen=false;
@@ -461,19 +460,6 @@ function importHash(){
 importHash();
 window.addEventListener("hashchange",importHash);
 window.addEventListener("pageshow",e=>{if(e.persisted)importHash()});
-
-$("ctest").onclick=async()=>{
-  const st=$("cteststat");
-  st.textContent="確認中…";
-  try{
-    const sample=await claude.use("sample");
-    if(!sample){st.textContent="結果: この画面ではClaude呼び出しが使えません(useがnull)。";return}
-    const r=await sample("OKとだけ答えて");
-    st.textContent="結果: 呼べました。返事→ "+r.text;
-  }catch(e){
-    st.textContent="結果: 呼べませんでした (code: "+e.code+")";
-  }
-};
 </script>
 </body>
 </html>
